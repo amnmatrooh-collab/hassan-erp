@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>نسخة تجريبية — برنامج إدارة مخزون محل</title>
+<style>
+  :root{
+    --navy:#0f1f3d; --navy2:#16294f; --gold:#c9a227; --bg:#f4f6f9;
+    --card:#ffffff; --ink:#16233b; --muted:#6b7a90; --line:#e3e8ef;
+    --ok:#1f7a4d; --warn:#b3261e;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:"Segoe UI",Tahoma,Arial,sans-serif; line-height:1.6;
+    -webkit-text-size-adjust:100%;
+  }
+  .wrap{max-width:720px; margin:0 auto; padding:0 14px 40px}
+  header{
+    background:linear-gradient(160deg,var(--navy),var(--navy2));
+    color:#fff; padding:22px 14px 26px; text-align:center;
+    border-bottom:3px solid var(--gold);
+  }
+  header h1{margin:0 0 6px; font-size:20px; font-weight:700}
+  header p{margin:0; font-size:13px; color:#c7d2e4}
+  .badge{
+    display:inline-block; margin-top:10px; padding:4px 12px; border-radius:999px;
+    background:rgba(201,162,39,.16); color:#f0d580; font-size:12px;
+    border:1px solid rgba(201,162,39,.45);
+  }
+  .note{
+    background:#fff8e1; border:1px solid #f0dca0; color:#6b5320;
+    border-radius:12px; padding:12px 14px; font-size:13px; margin:16px 0;
+  }
+  .card{
+    background:var(--card); border:1px solid var(--line); border-radius:14px;
+    padding:16px; margin:14px 0;
+  }
+  h2{font-size:16px; margin:0 0 12px; display:flex; align-items:center; gap:8px}
+  h2:before{content:""; width:4px; height:18px; background:var(--gold); border-radius:2px; display:inline-block}
+  .item{
+    border-top:1px solid var(--line); padding:14px 0;
+    display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between;
+  }
+  .item:first-of-type{border-top:0}
+  .name{font-weight:700; font-size:15px}
+  .meta{font-size:12px; color:var(--muted)}
+  .qty{
+    font-variant-numeric:tabular-nums;
+    font-weight:700; font-size:13px; padding:3px 10px; border-radius:999px;
+    background:#eaf3ec; color:var(--ok); white-space:nowrap;
+  }
+  .qty.low{background:#fdecea; color:var(--warn)}
+  .actions{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+  select{
+    font-family:inherit; font-size:14px; padding:8px 10px; border-radius:10px;
+    border:1px solid var(--line); background:#fff; color:var(--ink); min-width:70px;
+  }
+  button{
+    font-family:inherit; font-size:14px; font-weight:600; padding:9px 16px;
+    border-radius:10px; border:1px solid transparent; cursor:pointer;
+  }
+  .btn-sell{background:var(--navy); color:#fff}
+  .btn-add{background:#fff; color:var(--navy); border-color:#c9d3e3}
+  .btn-reset{
+    background:#fff; color:var(--muted); border:1px solid var(--line);
+    font-size:13px; padding:8px 14px;
+  }
+  .rows{display:flex; justify-content:space-between; padding:9px 0; border-top:1px solid var(--line); font-size:14px}
+  .rows:first-of-type{border-top:0}
+  .rows b{font-variant-numeric:tabular-nums}
+  .msg{
+    margin:12px 0 0; padding:10px 14px; border-radius:10px; font-size:13.5px;
+    background:#eaf3ec; color:#1f5d3f; display:none;
+  }
+  .msg.err{background:#fdecea; color:#8c1d18}
+  .msg.show{display:block}
+  .sales{font-size:13px; color:var(--muted); margin:6px 0 0; padding:0; list-style:none}
+  .sales li{padding:7px 0; border-top:1px dashed var(--line)}
+  footer{text-align:center; font-size:12px; color:var(--muted); padding:22px 0 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>نسخة تجريبية لبرنامج إدارة مخزون محل</h1>
+  <p>بيع، إضافة رصيد، ورصيد كل صنف قدامك في أي وقت</p>
+  <div class="badge">نسخة تجريبية · بيانات مثال</div>
+</header>
+
+<div class="wrap">
+  <div class="note">
+    دي نسخة تجريبية للعرض. الأصناف والأسعار هنا مثال، وليست بيانات محل حقيقي.
+    أي حركة بتعملها بتتحفظ على جهازك انت بس، ومحدش تاني بيشوفها.
+  </div>
+
+  <div class="card">
+    <h2>أصناف المحل</h2>
+    <div id="items"></div>
+    <div id="msg" class="msg" role="status"></div>
+  </div>
+
+  <div class="card">
+    <h2>تقرير اليوم</h2>
+    <div class="rows"><span>عدد البيعات</span><b id="r-count">0</b></div>
+    <div class="rows"><span>إجمالي المبيعات</span><b id="r-total">0 جنيه</b></div>
+    <div class="rows"><span>قيمة المخزون</span><b id="r-stock">0 جنيه</b></div>
+    <div class="rows"><span>أصناف ناقصة</span><b id="r-low">0</b></div>
+    <ul class="sales" id="r-last"></ul>
+    <p style="margin-top:14px"><button class="btn-reset" id="reset" type="button">رجّع البيانات الأصلية</button></p>
+  </div>
+
+  <footer>نسخة تجريبية للعرض فقط · الأرقام بتتحدث مع كل حركة</footer>
+</div>
+
+<script>
+(function(){
+  var KEY_ITEMS = 'makhzan-demo-items-v1';
+  var KEY_SALES = 'makhzan-demo-sales-v1';
+
+  var SEED = [
+    {id:1, name:'أرز',     unit:'كيلو',  qty:40, price:28},
+    {id:2, name:'سكر',     unit:'كيلو',  qty:35, price:26},
+    {id:3, name:'زيت',     unit:'لتر',   qty:24, price:52},
+    {id:4, name:'شاي',     unit:'علبة',  qty:18, price:34},
+    {id:5, name:'مكرونة',  unit:'كيس',   qty:50, price:12},
+    {id:6, name:'مياه',    unit:'كرتونة',qty:12, price:45},
+    {id:7, name:'صابون',   unit:'قطعة',  qty:60, price:8}
+  ];
+
+  function cloneSeed(){ return SEED.map(function(x){ return {id:x.id, name:x.name, unit:x.unit, qty:x.qty, price:x.price}; }); }
+
+  function load(key, fallback){
+    try{
+      var raw = localStorage.getItem(key);
+      if(!raw) return fallback;
+      var val = JSON.parse(raw);
+      return (val && typeof val === 'object') ? val : fallback;
+    }catch(e){ return fallback; }
+  }
+  function save(key, val){
+    try{ localStorage.setItem(key, JSON.stringify(val)); }catch(e){}
+  }
+
+  var items = load(KEY_ITEMS, cloneSeed());
+  if(!Array.isArray(items) || !items.length) items = cloneSeed();
+  var sales = load(KEY_SALES, []);
+  if(!Array.isArray(sales)) sales = [];
+
+  var itemsEl = document.getElementById('items');
+  var msgEl = document.getElementById('msg');
+  var msgTimer = null;
+
+  function showMsg(text, isErr){
+    msgEl.textContent = text;
+    msgEl.className = 'msg show' + (isErr ? ' err' : '');
+    if(msgTimer) clearTimeout(msgTimer);
+    msgTimer = setTimeout(function(){ msgEl.className = 'msg'; }, 4000);
+  }
+
+  function todayKey(){
+    var d = new Date();
+    return d.getFullYear() + '-' + (d.getMonth()+1) + '-' + d.getDate();
+  }
+
+  function money(n){
+    var s = String(Math.round(n));
+    s = s.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return s + ' جنيه';
+  }
+
+  function render(){
+    var html = '';
+    for(var i=0;i<items.length;i++){
+      var it = items[i];
+      var low = it.qty <= 10;
+      html += '<div class="item" data-id="' + it.id + '">' +
+        '<div>' +
+          '<div class="name">' + it.name + '</div>' +
+          '<div class="meta">' + money(it.price) + ' / ' + it.unit + '</div>' +
+        '</div>' +
+        '<div class="qty' + (low ? ' low' : '') + '">' + it.qty + ' ' + it.unit + '</div>' +
+        '<div class="actions">' +
+          '<select class="sel">' +
+            '<option value="1">1</option><option value="2">2</option>' +
+            '<option value="5">5</option><option value="10">10</option>' +
+          '</select>' +
+          '<button type="button" class="btn-sell" data-act="sell">بيع</button>' +
+          '<button type="button" class="btn-add" data-act="add">إضافة رصيد</button>' +
+        '</div>' +
+      '</div>';
+    }
+    itemsEl.innerHTML = html;
+    renderReport();
+  }
+
+  function renderReport(){
+    var t = todayKey();
+    var today = sales.filter(function(s){ return s.day === t; });
+    var total = today.reduce(function(a,s){ return a + s.amount; }, 0);
+    var stock = items.reduce(function(a,it){ return a + it.qty * it.price; }, 0);
+    var low = items.filter(function(it){ return it.qty <= 10; }).length;
+
+    document.getElementById('r-count').textContent = today.length;
+    document.getElementById('r-total').textContent = money(total);
+    document.getElementById('r-stock').textContent = money(stock);
+    document.getElementById('r-low').textContent = low;
+
+    var last = today.slice(-4).reverse();
+    var ul = document.getElementById('r-last');
+    if(!last.length){
+      ul.innerHTML = '<li>مفيش بيعات النهاردة لسه.</li>';
+    }else{
+      ul.innerHTML = last.map(function(s){
+        return '<li>' + s.text + '</li>';
+      }).join('');
+    }
+  }
+
+  itemsEl.addEventListener('click', function(e){
+    var btn = e.target.closest ? e.target.closest('button[data-act]') : null;
+    if(!btn) return;
+    var row = btn.closest('.item');
+    var id = parseInt(row.getAttribute('data-id'), 10);
+    var sel = row.querySelector('.sel');
+    var amount = parseInt(sel ? sel.value : '1', 10) || 1;
+    var it = items.filter(function(x){ return x.id === id; })[0];
+    if(!it) return;
+
+    if(btn.getAttribute('data-act') === 'sell'){
+      if(it.qty < amount){
+        showMsg('الرصيد مش كفاية. المتاح من ' + it.name + ': ' + it.qty + ' ' + it.unit, true);
+        return;
+      }
+      it.qty -= amount;
+      var value = amount * it.price;
+      sales.push({
+        day: todayKey(),
+        amount: value,
+        text: 'تم تسجيل بيعة ' + amount + ' ' + it.unit + ' ' + it.name + ' بمبلغ ' + money(value) + '. الرصيد بقى ' + it.qty + ' ' + it.unit + '.'
+      });
+      if(sales.length > 200) sales = sales.slice(-200);
+      save(KEY_ITEMS, items);
+      save(KEY_SALES, sales);
+      showMsg('تم تسجيل بيعة ' + amount + ' ' + it.unit + ' ' + it.name + ' بمبلغ ' + money(value) + '. الرصيد بقى ' + it.qty + ' ' + it.unit + '.');
+    }else{
+      it.qty += amount;
+      save(KEY_ITEMS, items);
+      showMsg('تمت إضافة ' + amount + ' ' + it.unit + ' لـ' + it.name + '. الرصيد بقى ' + it.qty + ' ' + it.unit + '.');
+    }
+    render();
+  });
+
+  document.getElementById('reset').addEventListener('click', function(){
+    items = cloneSeed();
+    sales = [];
+    save(KEY_ITEMS, items);
+    save(KEY_SALES, sales);
+    render();
+    showMsg('رجعت البيانات الأصلية.');
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
