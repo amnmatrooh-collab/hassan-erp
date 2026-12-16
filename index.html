@@ -164,6 +164,19 @@ td.wrap{white-space:normal; min-width:180px}
 .btn.small{padding:6px 11px; font-size:12.5px; border-radius:8px}
 .btn.block{width:100%}
 .btn:disabled{opacity:.5; cursor:not-allowed}
+.modal{position:fixed; inset:0; z-index:200; display:flex; align-items:center; justify-content:center; padding:20px; overflow:auto; background:rgba(36,33,26,.45)}
+.modal[hidden]{display:none}
+.modal-card{width:100%; max-width:560px; background:var(--card); border:1px solid var(--line); border-radius:16px;
+  box-shadow:0 24px 60px rgba(36,33,26,.30); overflow:hidden}
+.modal-head{display:flex; align-items:center; gap:10px; padding:13px 16px; border-bottom:1px solid var(--line-2)}
+.modal-head h2{font-size:15px}
+.modal-body{padding:14px 16px 2px}
+.modal-foot{display:flex; gap:8px; padding:12px 16px 16px}
+.form-err{min-height:18px; margin-top:8px; font-size:12.5px; font-weight:700; color:var(--bad)}
+.cell-edit{white-space:nowrap}
+@media(min-width:861px){ .modal-body .form-row{grid-template-columns:repeat(3,minmax(0,1fr))} }
+.modal-body .form-row .span-all{grid-column:1/-1}
+@media(max-width:640px){ .modal{padding:12px; align-items:flex-start} .modal-card{max-width:100%} }
 .seg{display:inline-flex; background:#f6f0e1; border:1px solid var(--line); border-radius:999px; padding:3px; gap:2px}
 .seg button{border:0; background:transparent; padding:6px 13px; border-radius:999px; font-size:12.5px; font-weight:700; color:var(--ink-2)}
 .seg button.on{background:#fffdf8; color:#7a5610; box-shadow:0 1px 4px rgba(74,60,26,.16)}
@@ -422,8 +435,9 @@ td.wrap{white-space:normal; min-width:180px}
         <div class="tiles" id="stock-tiles"></div>
         <div class="panel">
           <div class="panel-head"><h2>الأصناف</h2><span class="ph-sub" id="stock-sub"></span>
-            <div class="ph-tools" style="flex:1 1 220px; max-width:340px">
-              <div class="search"><svg class="ic"><use href="#i-search"/></svg><input id="stock-search" type="search" placeholder="ابحث باسم الصنف..."></div>
+            <div class="ph-tools">
+              <div class="search" style="flex:1 1 170px; max-width:300px"><svg class="ic"><use href="#i-search"/></svg><input id="stock-search" type="search" placeholder="ابحث باسم الصنف..."></div>
+              <button type="button" class="btn small" id="stock-new"><svg class="ic" style="width:15px;height:15px"><use href="#i-plus"/></svg> صنف جديد</button>
             </div>
           </div>
           <div class="tbl-scroll"><table id="tbl-stock" class="stack"></table></div>
@@ -493,6 +507,33 @@ td.wrap{white-space:normal; min-width:180px}
   </div>
 </div>
 <div class="toast" id="toast"></div>
+  <!-- نافذة إضافة أو تعديل صنف -->
+  <div class="modal" id="prod-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="pm-title">
+      <div class="modal-head">
+        <h2 id="pm-title">صنف جديد</h2>
+        <button type="button" class="btn soft small" id="pm-x" aria-label="إغلاق" style="margin-inline-start:auto;padding:5px 8px">
+          <svg class="ic" style="width:15px;height:15px"><use href="#i-close"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <div class="field span-all"><label for="pm-name">اسم الصنف</label><input id="pm-name" type="text" autocomplete="off" placeholder="مثال: أرز مصري 1 كجم"></div>
+          <div class="field"><label for="pm-unit">الوحدة</label><input id="pm-unit" type="text" autocomplete="off" placeholder="كيس / علبة / كجم"></div>
+          <div class="field"><label for="pm-price">سعر البيع</label><input id="pm-price" type="number" min="0" step="0.25" inputmode="decimal" placeholder="0.00"></div>
+          <div class="field"><label for="pm-cost">سعر الشراء</label><input id="pm-cost" type="number" min="0" step="0.25" inputmode="decimal" placeholder="0.00"></div>
+          <div class="field" id="pm-stock-wrap"><label for="pm-stock">الرصيد الابتدائي</label><input id="pm-stock" type="number" min="0" step="1" inputmode="numeric" value="0"></div>
+          <div class="field" id="pm-low-wrap"><label for="pm-low">حد التنبيه للأصناف الناقصة</label><input id="pm-low" type="number" min="0" step="1" inputmode="numeric" value="10"></div>
+        </div>
+        <div class="form-err" id="pm-err"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="pm-save">حفظ الصنف</button>
+        <button type="button" class="btn ghost" id="pm-cancel">إلغاء</button>
+      </div>
+    </div>
+  </div>
+
 <script>
 (function(){
   'use strict';
@@ -786,7 +827,8 @@ td.wrap{white-space:normal; min-width:180px}
       });
     });
   }
-  function lowList(){ return state.products.filter(function(p){ return p.stock <= state.settings.low; }); }
+  function plow(p){ return (p.low === 0 || p.low) ? p.low : state.settings.low; }
+  function lowList(){ return state.products.filter(function(p){ return p.stock <= plow(p); }); }
 
   var TITLES = {
     dash:['لوحة التحكم','ملخص أداء المتجر'],
@@ -861,7 +903,7 @@ td.wrap{white-space:normal; min-width:180px}
   }
   function stockChip(p){
     if(p.stock <= 0) return chip('خلص', 'bad');
-    if(p.stock <= state.settings.low) return chip('ناقص', 'warn');
+    if(p.stock <= plow(p)) return chip('ناقص', 'warn');
     return chip('متاح', 'ok');
   }
 
@@ -916,7 +958,7 @@ td.wrap{white-space:normal; min-width:180px}
       lh += '<tr>' +
         '<td class="cell-name">' + esc(p.name) + '</td>' +
         '<td class="num" data-label="الرصيد">' + num(p.stock) + ' ' + esc(p.unit) + '</td>' +
-        '<td class="num" data-label="الحد">' + num(state.settings.low) + '</td>' +
+        '<td class="num" data-label="الحد">' + num(plow(p)) + '</td>' +
         '<td data-label="الحالة">' + stockChip(p) + '</td>' +
       '</tr>';
     }
@@ -1138,8 +1180,8 @@ td.wrap{white-space:normal; min-width:180px}
     ]);
     $('stock-sub').textContent = num(list.length) + ' من ' + num(state.products.length) + ' ' + plural(state.products.length, 'صنف', 'صنفين', 'أصناف', 'صنف');
 
-    var h = '<thead><tr><th>الصنف</th><th>الوحدة</th><th>سعر البيع</th><th>سعر الشراء</th><th>الرصيد</th><th>الحالة</th><th>إضافة رصيد</th></tr></thead><tbody>';
-    if(!list.length) h += '<tr><td colspan="7"><div class="empty">مفيش صنف بالاسم ده.</div></td></tr>';
+    var h = '<thead><tr><th>الصنف</th><th>الوحدة</th><th>سعر البيع</th><th>سعر الشراء</th><th>الرصيد</th><th>الحالة</th><th>إضافة رصيد</th><th>تعديل</th></tr></thead><tbody>';
+    if(!list.length) h += '<tr><td colspan="8"><div class="empty">مفيش صنف بالاسم ده.</div></td></tr>';
     for(var i = 0; i < list.length; i++){
       var p = list[i];
       h += '<tr>' +
@@ -1151,6 +1193,7 @@ td.wrap{white-space:normal; min-width:180px}
         '<td data-label="الحالة">' + stockChip(p) + '</td>' +
         '<td class="cell-add" data-label="إضافة رصيد"><span class="add-wrap"><input class="mini-input" id="add-' + p.id + '" type="number" min="1" step="1" value="10" inputmode="numeric" aria-label="كمية تُضاف">' +
         '<button type="button" class="btn small" data-add="' + p.id + '">إضافة</button></span></td>' +
+        '<td class="cell-edit" data-label="تعديل"><button type="button" class="btn ghost small" data-edit="' + p.id + '">تعديل</button></td>' +
       '</tr>';
     }
     $('tbl-stock').innerHTML = h + '</tbody>';
@@ -1165,6 +1208,73 @@ td.wrap{white-space:normal; min-width:180px}
     p.stock += q;
     save(); renderAll();
     toast('تمت إضافة ' + num(q) + ' ' + p.unit + ' إلى ' + p.name);
+  }
+
+  // ---------- إضافة وتعديل صنف ----------
+  var editPid = null;
+
+  function prodErr(msg){
+    var e = $('pm-err');
+    if(e) e.textContent = msg || '';
+  }
+
+  function openProductForm(pid){
+    editPid = pid || null;
+    var p = editPid ? prod(editPid) : null;
+    $('pm-title').textContent = p ? 'تعديل الصنف' : 'صنف جديد';
+    $('pm-name').value = p ? p.name : '';
+    $('pm-unit').value = p ? p.unit : '';
+    $('pm-price').value = p ? p.price : '';
+    $('pm-cost').value = p ? p.cost : '';
+    $('pm-stock').value = '0';
+    $('pm-low').value = p ? plow(p) : (state.settings.low || 10);
+    /* في التعديل: الاسم والوحدة والأسعار بس */
+    $('pm-stock-wrap').style.display = p ? 'none' : '';
+    $('pm-low-wrap').style.display = p ? 'none' : '';
+    prodErr('');
+    $('prod-modal').hidden = false;
+    setTimeout(function(){ try{ $('pm-name').focus(); }catch(e){} }, 40);
+  }
+
+  function closeProductForm(){
+    $('prod-modal').hidden = true;
+    editPid = null;
+    prodErr('');
+  }
+
+  function saveProduct(){
+    var name = String($('pm-name').value || '').trim();
+    var unit = String($('pm-unit').value || '').trim();
+    var priceRaw = String($('pm-price').value || '').trim();
+    var costRaw = String($('pm-cost').value || '').trim();
+    if(!name){ prodErr('اكتب اسم الصنف.'); $('pm-name').focus(); return; }
+    if(!unit){ prodErr('اكتب الوحدة، زي: كجم أو علبة أو كيس.'); $('pm-unit').focus(); return; }
+    if(!/^\d+(\.\d+)?$/.test(priceRaw) || parseFloat(priceRaw) <= 0){
+      prodErr('سعر البيع لازم يكون رقم أكبر من صفر.'); $('pm-price').focus(); return;
+    }
+    if(!/^\d+(\.\d+)?$/.test(costRaw) || parseFloat(costRaw) <= 0){
+      prodErr('سعر الشراء لازم يكون رقم أكبر من صفر.'); $('pm-cost').focus(); return;
+    }
+    var price = parseFloat(priceRaw), cost = parseFloat(costRaw);
+
+    if(editPid){
+      var p = prod(editPid);
+      if(!p){ closeProductForm(); return; }
+      p.name = name; p.unit = unit; p.price = price; p.cost = cost;
+      save(); renderAll(); renderSelects(); closeProductForm();
+      toast('تم تعديل ' + name);
+      return;
+    }
+
+    var stockRaw = String($('pm-stock').value || '').trim();
+    var lowRaw = String($('pm-low').value || '').trim();
+    if(!/^\d+$/.test(stockRaw)){ prodErr('الرصيد الابتدائي لازم يكون رقم صفر أو أكبر.'); $('pm-stock').focus(); return; }
+    if(!/^\d+$/.test(lowRaw)){ prodErr('حد التنبيه لازم يكون رقم صفر أو أكبر.'); $('pm-low').focus(); return; }
+
+    var np = {id:uid(), name:name, unit:unit, price:price, cost:cost, stock:parseInt(stockRaw, 10), low:parseInt(lowRaw, 10)};
+    state.products.push(np);
+    save(); renderAll(); renderSelects(); closeProductForm();
+    toast('تمت إضافة ' + name);
   }
 
   // ---------- العملاء والموردين ----------
@@ -1399,7 +1509,21 @@ td.wrap{white-space:normal; min-width:180px}
   $('stock-search').addEventListener('input', function(e){ stockQuery = e.target.value || ''; renderStock(); });
   $('tbl-stock').addEventListener('click', function(e){
     var b = e.target.closest('button[data-add]');
-    if(b) addStock(b.getAttribute('data-add'));
+    if(b){ addStock(b.getAttribute('data-add')); return; }
+    var ed = e.target.closest('button[data-edit]');
+    if(ed) openProductForm(ed.getAttribute('data-edit'));
+  });
+  $('stock-new').addEventListener('click', function(){ openProductForm(null); });
+  $('pm-save').addEventListener('click', saveProduct);
+  $('pm-cancel').addEventListener('click', closeProductForm);
+  $('pm-x').addEventListener('click', closeProductForm);
+  $('prod-modal').addEventListener('click', function(e){ if(e.target === this) closeProductForm(); });
+  document.addEventListener('keydown', function(e){
+    if((e.key === 'Escape' || e.keyCode === 27) && !$('prod-modal').hidden) closeProductForm();
+  });
+  ['pm-name','pm-unit','pm-price','pm-cost','pm-stock','pm-low'].forEach(function(id){
+    $(id).addEventListener('keydown', function(e){ if(e.key === 'Enter' || e.keyCode === 13){ e.preventDefault(); saveProduct(); } });
+    $(id).addEventListener('input', function(){ prodErr(''); });
   });
   $('set-save').addEventListener('click', saveSettings);
   $('btn-reset').addEventListener('click', resetData);
