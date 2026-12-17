@@ -497,7 +497,10 @@ td.wrap{white-space:normal; min-width:180px}
               <div style="display:flex; gap:8px; flex-wrap:wrap">
                 <button class="btn ghost" id="btn-reset">إرجاع البيانات الأصلية</button>
                 <button class="btn soft" id="btn-export">تصدير نسخة (JSON)</button>
+                <button class="btn soft" id="btn-import">استرجاع نسخة</button>
               </div>
+              <input type="file" id="import-file" accept=".json,application/json" hidden>
+              <div id="import-note" style="margin-top:10px; font-size:12.5px; font-weight:700; color:var(--bad); display:none"></div>
               <div style="margin-top:14px; font-size:12px; color:var(--muted)" id="data-info"></div>
             </div>
           </div>
@@ -530,6 +533,28 @@ td.wrap{white-space:normal; min-width:180px}
       <div class="modal-foot">
         <button type="button" class="btn" id="pm-save">حفظ الصنف</button>
         <button type="button" class="btn ghost" id="pm-cancel">إلغاء</button>
+      </div>
+    </div>
+  </div>
+  <!-- نافذة تأكيد استرجاع نسخة -->
+  <div class="modal" id="restore-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="rs-title">
+      <div class="modal-head">
+        <h2 id="rs-title">استرجاع نسخة من ملف</h2>
+        <button type="button" class="btn soft small" id="rs-x" aria-label="إغلاق" style="margin-inline-start:auto;padding:5px 8px">
+          <svg class="ic" style="width:15px;height:15px"><use href="#i-close"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p id="rs-summary" style="margin:0 0 10px; font-size:13.5px; line-height:1.9; color:var(--text)"></p>
+        <p style="margin:0 0 4px; font-size:13.5px; line-height:1.9; color:var(--muted)">
+          هيتم استبدال البيانات اللي على الجهاز دلوقتي بالبيانات اللي في الملف، والخطوة دي مش ليها رجوع.
+        </p>
+        <div class="form-err" id="rs-err"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="rs-go">استرجاع واستبدال البيانات</button>
+        <button type="button" class="btn ghost" id="rs-cancel">إلغاء</button>
       </div>
     </div>
   </div>
@@ -802,10 +827,10 @@ td.wrap{white-space:normal; min-width:180px}
   function prod(id){ for(var i = 0; i < state.products.length; i++){ if(state.products[i].id === id) return state.products[i]; } return null; }
   function custName(id){ for(var i = 0; i < state.customers.length; i++){ if(state.customers[i].id === id) return state.customers[i].name; } return 'نقدي'; }
   function suppName(id){ for(var i = 0; i < state.suppliers.length; i++){ if(state.suppliers[i].id === id) return state.suppliers[i].name; } return '-'; }
-  function toast(msg){
+  function toast(msg, ms){
     var t = $('toast'); t.textContent = msg; t.classList.add('show');
     if(toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(function(){ t.classList.remove('show'); }, 2200);
+    toastTimer = setTimeout(function(){ t.classList.remove('show'); }, ms || 2200);
   }
   function sum(a, f){ var t = 0; for(var i = 0; i < a.length; i++) t += f(a[i]); return t; }
   function salesOn(offset){
@@ -1403,6 +1428,103 @@ td.wrap{white-space:normal; min-width:180px}
     save(); renderAll(); fillSettings(); renderSelects();
     toast('رجعت البيانات الأصلية');
   }
+  // ---------- استرجاع نسخة من ملف ----------
+  var restoreData = null;
+
+  function importErr(msg){
+    var n = $('import-note');
+    n.textContent = msg;
+    n.style.display = 'block';
+    toast(msg, 4500);
+  }
+
+  function cleanProduct(p, i){
+    if(!p || typeof p !== 'object' || Array.isArray(p)) return null;
+    var name = (typeof p.name === 'string') ? p.name.trim() : '';
+    if(!name) return null;
+    var price = Number(p.price);
+    if(!isFinite(price) || price <= 0) return null;
+    var cost = Number(p.cost), stock = Number(p.stock), low = Number(p.low);
+    return {
+      id: (typeof p.id === 'string' && p.id) ? p.id : ('r' + Date.now().toString(36) + i),
+      name: name,
+      unit: (typeof p.unit === 'string' && p.unit.trim()) ? p.unit.trim() : 'وحدة',
+      price: price,
+      cost: (isFinite(cost) && cost >= 0) ? cost : 0,
+      stock: isFinite(stock) ? stock : 0,
+      low: (isFinite(low) && low > 0) ? Math.round(low) : null
+    };
+  }
+
+  /* بنقرا من الملف الحقول المعروفة بس. مفيش أي حاجة عن التجربة أو التفعيل بتدخل هنا */
+  function cleanBackup(d){
+    if(!d || typeof d !== 'object' || Array.isArray(d)) return null;
+    if(!Array.isArray(d.products) || !d.products.length) return null;
+    var products = [];
+    for(var i = 0; i < d.products.length; i++){
+      var p = cleanProduct(d.products[i], i);
+      if(!p) return null;
+      products.push(p);
+    }
+    function arr(v){
+      return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object' && !Array.isArray(x); }) : [];
+    }
+    var s = (d.settings && typeof d.settings === 'object' && !Array.isArray(d.settings)) ? d.settings : {};
+    var low = Number(s.low);
+    return {
+      products: products,
+      sales: arr(d.sales),
+      purchases: arr(d.purchases),
+      customers: arr(d.customers),
+      suppliers: arr(d.suppliers),
+      settings: {
+        shop: (typeof s.shop === 'string' && s.shop.trim()) ? s.shop : 'متجر حسن',
+        phone: (typeof s.phone === 'string') ? s.phone : '',
+        address: (typeof s.address === 'string') ? s.address : '',
+        low: (isFinite(low) && low > 0) ? Math.round(low) : 10
+      }
+    };
+  }
+
+  function openRestore(file){
+    var note = $('import-note');
+    note.style.display = 'none'; note.textContent = '';
+    if(!file) return;
+    var reader = new FileReader();
+    reader.onerror = function(){ importErr('مش عارف أقرا الملف ده. جرّب تختاره تاني.'); };
+    reader.onload = function(){
+      var d = null;
+      try{ d = JSON.parse(String(reader.result)); }catch(e){ d = null; }
+      var clean = cleanBackup(d);
+      if(!clean){
+        importErr('الملف ده مش نسخة بيانات من البرنامج. اختار الملف اللي طلع من زرار "تصدير نسخة (JSON)". مفيش حاجة اتغيرت.');
+        return;
+      }
+      restoreData = clean;
+      $('rs-summary').textContent = 'الملف فيه ' + num(clean.products.length) + ' صنف، و' + num(clean.sales.length) + ' فاتورة بيع، و' + num(clean.purchases.length) + ' فاتورة شراء، و' + num(clean.customers.length) + ' عميل، و' + num(clean.suppliers.length) + ' مورد. المتجر: ' + clean.settings.shop + '.';
+      $('rs-err').textContent = '';
+      $('restore-modal').hidden = false;
+      setTimeout(function(){ try{ $('rs-go').focus(); }catch(e){} }, 40);
+    };
+    reader.readAsText(file);
+  }
+
+  function closeRestore(){
+    restoreData = null;
+    $('restore-modal').hidden = true;
+  }
+
+  function doRestore(){
+    if(!restoreData) return;
+    state = restoreData;
+    restoreData = null;
+    cart = []; posQuery = ''; stockQuery = ''; salesRange = 'today';
+    save();
+    $('restore-modal').hidden = true;
+    toast('تم استرجاع النسخة. بنعيد تحميل البرنامج…', 3000);
+    setTimeout(function(){ location.reload(); }, 800);
+  }
+
   function exportData(){
     try{
       var blob = new Blob([JSON.stringify(state, null, 2)], {type:'application/json'});
@@ -1528,6 +1650,19 @@ td.wrap{white-space:normal; min-width:180px}
   $('set-save').addEventListener('click', saveSettings);
   $('btn-reset').addEventListener('click', resetData);
   $('btn-export').addEventListener('click', exportData);
+  $('btn-import').addEventListener('click', function(){ $('import-file').click(); });
+  $('import-file').addEventListener('change', function(){
+    var f = this.files && this.files[0];
+    this.value = '';
+    if(f) openRestore(f);
+  });
+  $('rs-cancel').addEventListener('click', closeRestore);
+  $('rs-x').addEventListener('click', closeRestore);
+  $('rs-go').addEventListener('click', doRestore);
+  $('restore-modal').addEventListener('click', function(e){ if(e.target === this) closeRestore(); });
+  document.addEventListener('keydown', function(e){
+    if((e.key === 'Escape' || e.keyCode === 27) && !$('restore-modal').hidden) closeRestore();
+  });
 
   renderSelects();
   renderAll();
